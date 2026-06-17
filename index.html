@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blutdruck-Protokoll</title>
+<style>
+  :root{
+    --bg:#f4f6fb;
+    --card:#ffffff;
+    --ink:#1f2733;
+    --muted:#6b7686;
+    --line:#e3e8f0;
+    --accent:#3b6ef5;
+    --sys:#e4572e;   /* systolisch */
+    --dia:#2e8bc0;   /* diastolisch */
+    --ok:#1f9d55;
+    --warn:#d9a400;
+    --bad:#d64545;
+    --shadow:0 1px 3px rgba(20,30,50,.07),0 8px 24px rgba(20,30,50,.06);
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.45;
+    padding:32px 16px 64px;
+  }
+  .wrap{max-width:920px;margin:0 auto}
+  header.page{margin-bottom:24px}
+  header.page h1{margin:0 0 4px;font-size:26px;letter-spacing:-.02em}
+  header.page p{margin:0;color:var(--muted);font-size:15px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    box-shadow:var(--shadow);padding:22px;margin-bottom:22px;
+  }
+  .card h2{margin:0 0 16px;font-size:17px;letter-spacing:-.01em}
+  .card h2 .hint{font-weight:400;color:var(--muted);font-size:13px;margin-left:8px}
+
+  /* ---- Eingabe ---- */
+  .row-date{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+  label{font-size:13px;color:var(--muted);font-weight:600}
+  input[type=date],input[type=number]{
+    font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);
+    border-radius:9px;padding:9px 11px;outline:none;transition:border-color .15s,box-shadow .15s;
+  }
+  input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,110,245,.15)}
+  input[type=number]{width:84px;text-align:center}
+
+  .measures{display:grid;gap:10px}
+  .measure{
+    display:grid;grid-template-columns:96px 1fr 1fr;gap:12px;align-items:center;
+    padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fafbfe;
+  }
+  .measure .ml{font-weight:600;font-size:14px}
+  .measure .field{display:flex;flex-direction:column;gap:4px}
+  .measure .field span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .measure .field input{width:100%}
+
+  .liveavg{
+    display:flex;align-items:center;gap:14px;margin-top:16px;padding:14px 16px;
+    border-radius:11px;background:#f0f4ff;border:1px solid #dbe5ff;
+  }
+  .liveavg .big{font-size:24px;font-weight:700;letter-spacing:-.02em}
+  .liveavg .big small{font-size:13px;font-weight:500;color:var(--muted)}
+  .liveavg .badge{margin-left:auto}
+
+  .badge{display:inline-block;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+
+  .actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+  button{
+    font:inherit;font-weight:600;cursor:pointer;border:none;border-radius:10px;padding:11px 18px;
+    transition:transform .04s,filter .15s;
+  }
+  button:active{transform:translateY(1px)}
+  .btn-primary{background:var(--accent);color:#fff}
+  .btn-primary:hover{filter:brightness(1.05)}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .err{color:var(--bad);font-size:13.5px;margin-top:10px;font-weight:600;min-height:1px}
+
+  /* ---- Diagramm ---- */
+  .chart-empty,.table-empty{color:var(--muted);font-size:14px;padding:18px 0;text-align:center}
+  svg{width:100%;height:auto;display:block}
+  .legend{display:flex;gap:18px;margin-top:8px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+  .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+  /* ---- Tabelle ---- */
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{padding:10px 12px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+  td.date{text-align:left;font-weight:600}
+  td.avg{font-weight:700}
+  .val{font-variant-numeric:tabular-nums}
+  .val .s{color:var(--sys);font-weight:600}
+  .val .d{color:var(--dia);font-weight:600}
+  .del{background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;padding:4px 8px;border-radius:6px}
+  .del:hover{background:#fdeaea;color:var(--bad)}
+  tr:hover td{background:#fafbfe}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="page">
+    <h1>Blutdruck-Protokoll</h1>
+    <p>Wöchentlich drei Messungen erfassen – die App bildet automatisch den Durchschnitt und dokumentiert alles.</p>
+  </header>
+
+  <!-- Eingabe -->
+  <section class="card">
+    <h2>Neue Messung <span class="hint">drei Durchläufe direkt nacheinander messen</span></h2>
+    <div class="row-date">
+      <label for="datum">Datum der Messung</label>
+      <input type="date" id="datum">
+    </div>
+
+    <div class="measures" id="measures">
+      <!-- per JS -->
+    </div>
+
+    <div class="liveavg">
+      <div class="big" id="liveAvg">–<small> mmHg Ø</small></div>
+      <span class="badge" id="liveBadge" style="display:none"></span>
+    </div>
+
+    <div class="actions">
+      <button class="btn-primary" id="saveBtn">Messung speichern</button>
+      <button class="btn-ghost" id="clearBtn">Felder leeren</button>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <!-- Diagramm -->
+  <section class="card">
+    <h2>Verlauf <span class="hint">Wochen-Durchschnitte über die Zeit</span></h2>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i style="background:var(--sys)"></i>Systolisch (Ø)</span>
+      <span><i style="background:var(--dia)"></i>Diastolisch (Ø)</span>
+    </div>
+  </section>
+
+  <!-- Tabelle -->
+  <section class="card">
+    <h2 style="display:flex;align-items:center;gap:10px">
+      <span>Protokoll <span class="hint" id="countHint"></span></span>
+      <button class="btn-ghost" id="exportBtn" style="margin-left:auto;padding:8px 14px;font-size:13px">CSV-Export</button>
+    </h2>
+    <div class="tablewrap">
+      <table id="table"></table>
+    </div>
+  </section>
+</div>
+
+<script>
+const STORE_KEY = "blutdruck_protokoll_v1";
+
+/* ---------- Daten ---------- */
+function load(){
+  try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+  catch(e){ return []; }
+}
+function save(data){ localStorage.setItem(STORE_KEY, JSON.stringify(data)); }
+
+/* ---------- Blutdruck-Einordnung (nach ESC/ESH) ---------- */
+function classify(sys, dia){
+  // Es zählt die jeweils höhere (ungünstigere) Kategorie.
+  let cat;
+  if(sys>=180 || dia>=110) cat={label:"Hypertonie Grad 3", level:3};
+  else if(sys>=160 || dia>=100) cat={label:"Hypertonie Grad 2", level:3};
+  else if(sys>=140 || dia>=90) cat={label:"Hypertonie Grad 1", level:2};
+  else if(sys>=130 || dia>=85) cat={label:"Hochnormal", level:1};
+  else if(sys>=120 || dia>=80) cat={label:"Normal", level:0};
+  else cat={label:"Optimal", level:0};
+  const colors=["var(--ok)","var(--warn)","#e07b39","var(--bad)"];
+  const bg=["#e7f6ee","#fbf3da","#fbe9dc","#fbe4e4"];
+  return {label:cat.label, color:colors[cat.level], bg:bg[cat.level]};
+}
+
+/* ---------- Eingabefelder ---------- */
+function buildInputs(){
+  const box=document.getElementById("measures");
+  box.innerHTML="";
+  for(let i=1;i<=3;i++){
+    const d=document.createElement("div");
+    d.className="measure";
+    d.innerHTML=`
+      <div class="ml">Messung ${i}</div>
+      <div class="field"><span>Systolisch</span><input type="number" min="40" max="300" data-i="${i}" data-k="sys" placeholder="z. B. 120"></div>
+      <div class="field"><span>Diastolisch</span><input type="number" min="30" max="200" data-i="${i}" data-k="dia" placeholder="z. B. 80"></div>`;
+    box.appendChild(d);
+  }
+  box.querySelectorAll("input").forEach(inp=>inp.addEventListener("input", updateLive));
+}
+
+function readInputs(){
+  const m=[{},{},{}];
+  document.querySelectorAll("#measures input").forEach(inp=>{
+    const i=+inp.dataset.i-1, k=inp.dataset.k;
+    const v=inp.value.trim();
+    m[i][k]= v==="" ? null : Number(v);
+  });
+  return m;
+}
+
+function average(measures){
+  const sys=measures.map(x=>x.sys), dia=measures.map(x=>x.dia);
+  if(sys.some(v=>v==null)||dia.some(v=>v==null)) return null;
+  return {
+    sys: Math.round(sys.reduce((a,b)=>a+b,0)/sys.length),
+    dia: Math.round(dia.reduce((a,b)=>a+b,0)/dia.length)
+  };
+}
+
+function updateLive(){
+  const avg=average(readInputs());
+  const el=document.getElementById("liveAvg");
+  const badge=document.getElementById("liveBadge");
+  if(!avg){
+    el.innerHTML="–<small> mmHg Ø</small>";
+    badge.style.display="none";
+    return;
+  }
+  el.innerHTML=`${avg.sys}/${avg.dia}<small> mmHg Ø</small>`;
+  const c=classify(avg.sys,avg.dia);
+  badge.textContent=c.label;
+  badge.style.color=c.color;
+  badge.style.background=c.bg;
+  badge.style.display="inline-block";
+}
+
+/* ---------- Speichern ---------- */
+function onSave(){
+  const err=document.getElementById("err");
+  err.textContent="";
+  const datum=document.getElementById("datum").value;
+  if(!datum){ err.textContent="Bitte ein Datum auswählen."; return; }
+  const measures=readInputs();
+  const avg=average(measures);
+  if(!avg){ err.textContent="Bitte alle drei Messungen vollständig ausfüllen (je Systolisch und Diastolisch)."; return; }
+  for(const m of measures){
+    if(m.sys<=m.dia){ err.textContent="Der systolische Wert muss größer sein als der diastolische."; return; }
+  }
+  const data=load();
+  data.push({ id:Date.now(), datum, measures, avg });
+  save(data);
+  buildInputs();
+  updateLive();
+  render();
+}
+
+function onClear(){
+  buildInputs();
+  updateLive();
+  document.getElementById("err").textContent="";
+}
+
+function delEntry(id){
+  if(!confirm("Diese Messung wirklich löschen?")) return;
+  save(load().filter(e=>e.id!==id));
+  render();
+}
+
+/* ---------- Tabelle ---------- */
+function fmtDate(iso){
+  const [y,m,d]=iso.split("-");
+  return `${d}.${m}.${y}`;
+}
+function valCell(o){
+  return `<span class="val"><span class="s">${o.sys}</span>/<span class="d">${o.dia}</span></span>`;
+}
+
+function renderTable(data){
+  const t=document.getElementById("table");
+  const hint=document.getElementById("countHint");
+  if(!data.length){
+    t.innerHTML="";
+    t.insertAdjacentHTML("beforeend",`<tr><td><div class="table-empty">Noch keine Messungen erfasst.</div></td></tr>`);
+    hint.textContent="";
+    return;
+  }
+  hint.textContent=`${data.length} ${data.length===1?"Eintrag":"Einträge"}`;
+  const sorted=[...data].sort((a,b)=> b.datum.localeCompare(a.datum) || b.id-a.id);
+  let rows=`<thead><tr>
+      <th style="text-align:left">Datum</th>
+      <th>Messung 1</th><th>Messung 2</th><th>Messung 3</th>
+      <th>Ø Durchschnitt</th><th>Einordnung</th><th></th>
+    </tr></thead><tbody>`;
+  for(const e of sorted){
+    const c=classify(e.avg.sys,e.avg.dia);
+    rows+=`<tr>
+      <td class="date">${fmtDate(e.datum)}</td>
+      <td>${valCell(e.measures[0])}</td>
+      <td>${valCell(e.measures[1])}</td>
+      <td>${valCell(e.measures[2])}</td>
+      <td class="avg">${valCell(e.avg)}</td>
+      <td><span class="badge" style="color:${c.color};background:${c.bg}">${c.label}</span></td>
+      <td><button class="del" title="Löschen" onclick="delEntry(${e.id})">✕</button></td>
+    </tr>`;
+  }
+  rows+="</tbody>";
+  t.innerHTML=rows;
+}
+
+/* ---------- Diagramm (reines SVG) ---------- */
+function renderChart(data){
+  const host=document.getElementById("chart");
+  if(data.length<1){
+    host.innerHTML=`<div class="chart-empty">Sobald Messungen vorliegen, erscheint hier der Verlauf.</div>`;
+    return;
+  }
+  const pts=[...data].sort((a,b)=> a.datum.localeCompare(b.datum) || a.id-b.id);
+
+  const W=860, H=300, pad={t:18,r:18,b:42,l:42};
+  const iw=W-pad.l-pad.r, ih=H-pad.t-pad.b;
+
+  const allVals=pts.flatMap(p=>[p.avg.sys,p.avg.dia]);
+  let lo=Math.min(...allVals), hi=Math.max(...allVals);
+  lo=Math.floor((lo-8)/10)*10; hi=Math.ceil((hi+8)/10)*10;
+  if(hi-lo<40){ hi=lo+40; }
+
+  const n=pts.length;
+  const x=i=> n===1 ? pad.l+iw/2 : pad.l + iw*i/(n-1);
+  const y=v=> pad.t + ih*(1-(v-lo)/(hi-lo));
+
+  // Gitter + Y-Beschriftung
+  let grid="";
+  const step=(hi-lo)/4;
+  for(let k=0;k<=4;k++){
+    const val=Math.round(lo+step*k), yy=y(val);
+    grid+=`<line x1="${pad.l}" y1="${yy}" x2="${W-pad.r}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>`;
+    grid+=`<text x="${pad.l-8}" y="${yy+4}" text-anchor="end" font-size="11" fill="var(--muted)">${val}</text>`;
+  }
+
+  // X-Beschriftung (max ~7 Labels)
+  let xlab="";
+  const everyX=Math.ceil(n/7);
+  pts.forEach((p,i)=>{
+    if(i%everyX===0 || i===n-1){
+      const [yr,mo,da]=p.datum.split("-");
+      xlab+=`<text x="${x(i)}" y="${H-pad.b+20}" text-anchor="middle" font-size="11" fill="var(--muted)">${da}.${mo}.</text>`;
+    }
+  });
+
+  function series(key,color){
+    const line=pts.map((p,i)=>`${i===0?"M":"L"}${x(i).toFixed(1)},${y(p.avg[key]).toFixed(1)}`).join(" ");
+    const dots=pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.avg[key]).toFixed(1)}" r="3.5" fill="${color}"><title>${fmtDate(p.datum)} – ${key==="sys"?"Systolisch":"Diastolisch"}: ${p.avg[key]} mmHg</title></circle>`).join("");
+    return `<path d="${line}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+  }
+
+  host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf der Blutdruck-Durchschnitte">
+    ${grid}${xlab}
+    ${series("dia","var(--dia)")}
+    ${series("sys","var(--sys)")}
+  </svg>`;
+}
+
+/* ---------- CSV-Export ---------- */
+function exportCSV(){
+  const data=load();
+  if(!data.length){ alert("Es liegen noch keine Messungen zum Exportieren vor."); return; }
+  const sep=";"; // für deutsches Excel
+  const head=["Datum",
+    "Messung 1 Systolisch","Messung 1 Diastolisch",
+    "Messung 2 Systolisch","Messung 2 Diastolisch",
+    "Messung 3 Systolisch","Messung 3 Diastolisch",
+    "Durchschnitt Systolisch","Durchschnitt Diastolisch","Einordnung"];
+  const sorted=[...data].sort((a,b)=> a.datum.localeCompare(b.datum) || a.id-b.id);
+  const lines=[head.join(sep)];
+  for(const e of sorted){
+    const c=classify(e.avg.sys,e.avg.dia);
+    lines.push([
+      fmtDate(e.datum),
+      e.measures[0].sys, e.measures[0].dia,
+      e.measures[1].sys, e.measures[1].dia,
+      e.measures[2].sys, e.measures[2].dia,
+      e.avg.sys, e.avg.dia,
+      c.label
+    ].join(sep));
+  }
+  const csv="﻿"+lines.join("\r\n"); // BOM für korrekte Umlaute in Excel
+  const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="Blutdruck-Protokoll_"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ---------- Render ---------- */
+function render(){
+  const data=load();
+  renderChart(data);
+  renderTable(data);
+}
+
+/* ---------- Init ---------- */
+document.getElementById("datum").value=new Date().toISOString().slice(0,10);
+buildInputs();
+updateLive();
+render();
+document.getElementById("saveBtn").addEventListener("click", onSave);
+document.getElementById("clearBtn").addEventListener("click", onClear);
+document.getElementById("exportBtn").addEventListener("click", exportCSV);
+</script>
+</body>
+</html>
